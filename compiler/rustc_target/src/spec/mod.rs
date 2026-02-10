@@ -1606,6 +1606,7 @@ supported_targets! {
 
     ("x86_64-unknown-illumos", x86_64_unknown_illumos),
     ("aarch64-unknown-illumos", aarch64_unknown_illumos),
+    ("sparcv9-unknown-illumos", sparcv9_unknown_illumos),
 
     ("x86_64-pc-windows-gnu", x86_64_pc_windows_gnu),
     ("x86_64-uwp-windows-gnu", x86_64_uwp_windows_gnu),

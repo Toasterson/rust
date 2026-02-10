@@ -564,11 +564,21 @@ impl Step for Llvm {
         // libLLVM.dylib will be built. However, llvm-config will still look
         // for a versioned path like libLLVM-14.dylib. Manually create a symbolic
         // link to make llvm-config happy.
-        if builder.llvm_link_shared() && target.contains("apple-darwin") {
-            let lib_name = find_llvm_lib_name("dylib");
-            let lib_llvm = out_dir.join("build").join("lib").join(lib_name);
-            if !lib_llvm.exists() {
-                t!(builder.symlink_file("libLLVM.dylib", &lib_llvm));
+        if builder.llvm_link_shared()
+            && (target.contains("apple-darwin")
+                || target.contains("solaris")
+                || target.contains("illumos"))
+        {
+            let extension = if target.contains("apple-darwin") { "dylib" } else { "so" };
+            let lib_name = find_llvm_lib_name(extension);
+            let unversioned = format!("libLLVM.{}", extension);
+            let lib_llvm_build = out_dir.join("build").join("lib").join(&lib_name);
+            if !lib_llvm_build.exists() {
+                t!(builder.symlink_file(&unversioned, &lib_llvm_build));
+            }
+            let lib_llvm_lib = out_dir.join("lib").join(&lib_name);
+            if !lib_llvm_lib.exists() {
+                t!(builder.symlink_file(&unversioned, &lib_llvm_lib));
             }
         }
 

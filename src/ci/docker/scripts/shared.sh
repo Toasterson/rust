@@ -45,6 +45,7 @@ download_tar_and_extract_into_dir() {
   local url="$1"
   local sum="$2"
   local dir="$3"
+  shift 3
   local file=$(mktemp -u)
 
   while :; do
@@ -71,6 +72,6 @@ download_tar_and_extract_into_dir() {
 
   mkdir -p "$dir"
   cd "$dir"
-  tar -xf "$file"
+  tar -xf "$file" "$@"
   rm -f "$file"
 }

@@ -104,6 +104,55 @@ fn output(cmd: &mut Command) -> String {
     String::from_utf8(output.stdout).unwrap()
 }
 
+fn smart_replace(s: &str, host: &str, target: &str) -> String {
+    let s_new = s.replace(host, target);
+    if !path_exists(&s_new) {
+        if s_new.contains("/ci-llvm/") {
+            let alt = s_new.replace("/ci-llvm/", "/llvm/");
+            if path_exists(&alt) {
+                return alt;
+            }
+        } else if s_new.contains("/llvm/") {
+            let alt = s_new.replace("/llvm/", "/ci-llvm/");
+            if path_exists(&alt) {
+                return alt;
+            }
+        }
+    }
+    // If it's a link search path and doesn't exist, try adding architecture subdirectory for Solaris/Illumos
+    if s_new.starts_with("-L") && !path_exists(&s_new) {
+        if target.contains("solaris") || target.contains("illumos") {
+            let arch_dir = if target.starts_with("sparcv9") {
+                "sparcv9"
+            } else if target.starts_with("x86_64") {
+                "amd64"
+            } else {
+                ""
+            };
+            if !arch_dir.is_empty() {
+                let alt = format!("{}/{}", s_new, arch_dir);
+                if path_exists(&alt) {
+                    return alt;
+                }
+            }
+        }
+    }
+    s_new
+}
+
+fn path_exists(s: &str) -> bool {
+    let path = if let Some(path) = s.strip_prefix("-I") {
+        path
+    } else if let Some(path) = s.strip_prefix("-L") {
+        path
+    } else if let Some(path) = s.strip_prefix("-LIBPATH:") {
+        path
+    } else {
+        s
+    };
+    Path::new(path).exists()
+}
+
 fn main() {
     if cfg!(feature = "check_only") {
         return;
@@ -197,7 +246,7 @@ fn main() {
 
         // Include path contains host directory, replace it with target
         if is_crossed && flag.starts_with("-I") {
-            cfg.flag(flag.replace(&host, &target));
+            cfg.flag(smart_replace(flag, &host, &target));
             continue;
         }
 
@@ -253,7 +302,7 @@ fn main() {
 
     // We need libkstat for getHostCPUName on SPARC builds.
     // See also: https://github.com/llvm/llvm-project/issues/64186
-    if target.starts_with("sparcv9") && target.contains("solaris") {
+    if target.starts_with("sparcv9") && (target.contains("solaris") || target.contains("illumos")) {
         println!("cargo:rustc-link-lib=kstat");
     }
 
@@ -273,7 +322,7 @@ fn main() {
         println!("cargo:rustc-link-lib=uuid");
     } else if target.contains("haiku")
         || target.contains("darwin")
-        || (is_crossed && (target.contains("dragonfly") || target.contains("solaris")))
+        || (is_crossed && (target.contains("dragonfly") || target.contains("solaris") || target.contains("illumos")))
         || target.contains("cygwin")
     {
         println!("cargo:rustc-link-lib=z");
@@ -291,11 +340,12 @@ fn main() {
 
     for lib in output(&mut cmd).split_whitespace() {
         let mut is_static = false;
+        let lib = smart_replace(lib, &host, &target);
         let name = if let Some(stripped) = lib.strip_prefix("-l") {
             stripped
         } else if let Some(stripped) = lib.strip_prefix('-') {
             stripped
-        } else if Path::new(lib).exists() {
+        } else if Path::new(&lib).exists() {
             // On MSVC llvm-config will print the full name to libraries, but
             // we're only interested in the name part
             // On Unix when we get a static library llvm-config will print the
@@ -306,7 +356,7 @@ fn main() {
             // and we transform the zstd part into
             //   cargo:rustc-link-search-native=/usr/local/lib
             //   cargo:rustc-link-lib=static=zstd
-            let path = Path::new(lib);
+            let path = Path::new(&lib);
             if lib.ends_with(".a") {
                 is_static = true;
                 println!("cargo:rustc-link-search=native={}", path.parent().unwrap().display());
@@ -354,9 +404,9 @@ fn main() {
     for lib in output(&mut cmd).split_whitespace() {
         if is_crossed {
             if let Some(stripped) = lib.strip_prefix("-LIBPATH:") {
-                println!("cargo:rustc-link-search=native={}", stripped.replace(&host, &target));
+                println!("cargo:rustc-link-search=native={}", smart_replace(stripped, &host, &target));
             } else if let Some(stripped) = lib.strip_prefix("-L") {
-                println!("cargo:rustc-link-search=native={}", stripped.replace(&host, &target));
+                println!("cargo:rustc-link-search=native={}", smart_replace(stripped, &host, &target));
             }
         } else if let Some(stripped) = lib.strip_prefix("-LIBPATH:") {
             println!("cargo:rustc-link-search=native={stripped}");
